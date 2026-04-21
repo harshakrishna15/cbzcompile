@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 import argparse
-import zipfile
 import re
-import io
+import zipfile
 from pathlib import Path
-from PIL import Image, ImageOps
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 NUMBER_RE = re.compile(r"(\d+)")
@@ -24,32 +22,6 @@ def extract_images(cbz: Path):
         imgs = [n for n in z.namelist() if is_image(n)]
         imgs.sort(key=natural_key)
         return imgs
-
-
-def normalize_image(data: bytes, max_dim=1600, quality=88):
-    with Image.open(io.BytesIO(data)) as im:
-        im = ImageOps.exif_transpose(im)
-
-        if im.mode in ("RGBA", "LA"):
-            bg = Image.new("RGB", im.size, "white")
-            bg.paste(im, mask=im.split()[-1])
-            im = bg
-        else:
-            im = im.convert("RGB")
-
-        w, h = im.size
-        if max(w, h) > max_dim:
-            scale = max_dim / max(w, h)
-            im = im.resize(
-                (int(w * scale), int(h * scale)),
-                Image.Resampling.LANCZOS,
-            )
-
-        im = im.convert("L")  # Kindle Paperwhite grayscale
-
-        out = io.BytesIO()
-        im.save(out, "JPEG", quality=quality, optimize=True)
-        return out.getvalue()
 
 
 def pack_chapters(chapters, max_pages):
@@ -88,7 +60,7 @@ def pack_chapters(chapters, max_pages):
     return volumes
 
 
-def write_cbz(volume, out_path, normalize, max_dim, quality):
+def write_cbz(volume, out_path):
     total_pages = sum(len(c["images"]) for c in volume)
     pad = max(4, len(str(total_pages)))
     page = 1
@@ -98,9 +70,8 @@ def write_cbz(volume, out_path, normalize, max_dim, quality):
             with zipfile.ZipFile(ch["path"]) as zin:
                 for img in ch["images"]:
                     raw = zin.read(img)
-                    if normalize:
-                        raw = normalize_image(raw, max_dim, quality)
-                    name = f"{str(page).zfill(pad)}.jpg"
+                    ext = Path(img).suffix.lower() or ".jpg"
+                    name = f"{str(page).zfill(pad)}{ext}"
                     out.writestr(name, raw)
                     page += 1
 
@@ -134,16 +105,11 @@ def load_chapters(inputs, folder):
 
 
 def main():
-    ap = argparse.ArgumentParser(
-        description="Kindle Paperwhite–friendly CBZ volume builder"
-    )
+    ap = argparse.ArgumentParser(description="CBZ volume builder")
     ap.add_argument("--input-folder", help="Folder containing chapter CBZ files")
     ap.add_argument("inputs", nargs="*", help="CBZ files (optional if folder is used)")
     ap.add_argument("-o", "--output", required=True, help="Output base name")
     ap.add_argument("--max-pages", type=int, default=350)
-    ap.add_argument("--no-normalize", action="store_true")
-    ap.add_argument("--max-dim", type=int, default=1600)
-    ap.add_argument("--jpeg-quality", type=int, default=88)
     args = ap.parse_args()
 
     chapters = load_chapters(args.inputs, args.input_folder)
@@ -151,13 +117,7 @@ def main():
 
     for i, vol in enumerate(volumes, 1):
         out_path = Path(f"{args.output} {i}.cbz")
-        write_cbz(
-            vol,
-            out_path,
-            normalize=not args.no_normalize,
-            max_dim=args.max_dim,
-            quality=args.jpeg_quality,
-        )
+        write_cbz(vol, out_path)
         pages = sum(len(c["images"]) for c in vol)
         print(f"Wrote {out_path} ({pages} pages)")
 

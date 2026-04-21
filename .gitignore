@@ -1,4 +1,5 @@
 .DS_Store
+ch/
 
 # Python bytecode and caches
 __pycache__/
